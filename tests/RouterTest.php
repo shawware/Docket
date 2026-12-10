@@ -139,47 +139,86 @@ final class RouterTest extends TestCase
         $router->handleBlockAction($this->blockActionPayload('C1', $task['id'] . ':reopen'));
 
         $reopened = $storage->getTask($task['id']);
-        $this->assertSame('open', $reopened['status']);
+        $this->assertSame('not_started', $reopened['status']);
         $this->assertNull($reopened['completedAt']);
     }
 
-    public function testHandleBlockActionTogglesImportantOn(): void
+    public function testHandleBlockActionStartsATaskAndPublishes(): void
     {
-        [$router, $storage] = $this->makeRouter();
-        $task = $storage->createTask('C1', 'Task', 'U9', 1000, false, new \DateTimeImmutable('2026-07-01'), 'U1', 'https://example.com');
+        [$router, $storage, $slackApi] = $this->makeRouter();
+        $task = $storage->createTask('C1', 'Task', 'U_OWNER', 1000, false, null, 'U1');
+        $storage->saveListState('C1', '1699999999.000100');
+        $slackApi->calls = [];
 
-        $router->handleBlockAction($this->blockActionPayload('C1', $task['id'] . ':toggle_important'));
+        $router->handleBlockAction($this->blockActionPayload('C1', $task['id'] . ':start_task'));
 
-        $updated = $storage->getTask($task['id']);
-        $this->assertTrue($updated['important']);
-        // Every other field must survive the round-trip untouched.
-        $this->assertSame('Task', $updated['title']);
-        $this->assertSame('U9', $updated['assigneeUserId']);
-        $this->assertSame('2026-07-01', $updated['dueDate']->format('Y-m-d'));
-        $this->assertSame('https://example.com', $updated['sourcePermalink']);
-        $this->assertSame(1000, $updated['priority']);
+        $started = $storage->getTask($task['id']);
+        $this->assertSame('in_progress', $started['status']);
+        $this->assertSame('U_OWNER', $started['assigneeUserId']);
+        $this->assertSame(1000, $started['priority']);
+        $this->assertSame(['updateMessage'], $slackApi->calls);
     }
 
-    public function testHandleBlockActionTogglesImportantOff(): void
+    public function testHandleBlockActionStartingAnUnassignedTaskAssignsTheClickerWithoutADm(): void
+    {
+        [$router, $storage, $slackApi] = $this->makeRouter();
+        $task = $storage->createTask('C1', 'Task', null, 1000, false, null, 'U1');
+        $storage->saveListState('C1', '1699999999.000100');
+        $slackApi->calls = [];
+
+        $router->handleBlockAction($this->blockActionPayload('C1', $task['id'] . ':start_task'));
+
+        $this->assertSame('U_CLICKER', $storage->getTask($task['id'])['assigneeUserId']);
+        $this->assertSame(['updateMessage'], $slackApi->calls, 'self-assignment must not send a DM');
+    }
+
+    public function testHandleBlockActionPausesAnInProgressTask(): void
     {
         [$router, $storage] = $this->makeRouter();
-        $task = $storage->createTask('C1', 'Task', null, 1000, true, null, 'U1');
+        $task = $storage->createTask('C1', 'Task', 'U_OWNER', 1000, false, null, 'U1');
+        $storage->startTask($task['id'], 'U_OWNER');
+
+        $router->handleBlockAction($this->blockActionPayload('C1', $task['id'] . ':pause_task'));
+
+        $paused = $storage->getTask($task['id']);
+        $this->assertSame('paused', $paused['status']);
+        $this->assertNotNull($paused['startedAt']);
+        $this->assertSame('U_OWNER', $paused['assigneeUserId']);
+    }
+
+    public function testHandleBlockActionResumesAPausedTask(): void
+    {
+        [$router, $storage] = $this->makeRouter();
+        $task = $storage->createTask('C1', 'Task', 'U_OWNER', 1000, false, null, 'U1');
+        $storage->startTask($task['id'], 'U_OWNER');
+        $storage->pauseTask($task['id']);
+
+        $router->handleBlockAction($this->blockActionPayload('C1', $task['id'] . ':start_task'));
+
+        $this->assertSame('in_progress', $storage->getTask($task['id'])['status']);
+    }
+
+    public function testHandleBlockActionStartIsANoOpForAnUnknownTaskId(): void
+    {
+        [$router, $storage] = $this->makeRouter();
+
+        $router->handleBlockAction($this->blockActionPayload('C1', '999999:start_task'));
+
+        $this->assertNull($storage->getTask(999999));
+    }
+
+    public function testHandleBlockActionIgnoresAStaleToggleImportantFromAnOldPinnedMessage(): void
+    {
+        // The ⭐ shortcut left the row menu (Slack allows only 5 options). A
+        // list message published before that still carries the option.
+        [$router, $storage, $slackApi] = $this->makeRouter();
+        $task = $storage->createTask('C1', 'Task', null, 1000, false, null, 'U1');
+        $slackApi->calls = [];
 
         $router->handleBlockAction($this->blockActionPayload('C1', $task['id'] . ':toggle_important'));
 
         $this->assertFalse($storage->getTask($task['id'])['important']);
-    }
-
-    public function testHandleBlockActionToggleImportantIsANoOpForAnUnknownTaskId(): void
-    {
-        // Matches mark_done/move_up/reopen: the write is a safe no-op, but
-        // the list still republishes afterward regardless (unlike
-        // edit_task/remind_me-style actions, which return before that).
-        [$router, $storage] = $this->makeRouter();
-
-        $router->handleBlockAction($this->blockActionPayload('C1', '999999:toggle_important'));
-
-        $this->assertNull($storage->getTask(999999));
+        $this->assertSame([], $slackApi->calls);
     }
 
     public function testHandleBlockActionSwapsPriorityDownwardsToo(): void
@@ -205,7 +244,7 @@ final class RouterTest extends TestCase
             'actions' => [['action_id' => 'some_other_button', 'value' => (string) $task['id']]],
         ]);
 
-        $this->assertSame('open', $storage->getTask($task['id'])['status']);
+        $this->assertSame('not_started', $storage->getTask($task['id'])['status']);
         $this->assertSame([], $slackApi->calls);
     }
 
@@ -216,7 +255,7 @@ final class RouterTest extends TestCase
 
         $router->handleBlockAction($this->blockActionPayload('C1', $task['id'] . ':some_future_action'));
 
-        $this->assertSame('open', $storage->getTask($task['id'])['status']);
+        $this->assertSame('not_started', $storage->getTask($task['id'])['status']);
         $this->assertSame([], $slackApi->calls);
     }
 
@@ -712,6 +751,7 @@ final class RouterTest extends TestCase
     {
         return [
             'type' => 'block_actions',
+            'user' => ['id' => 'U_CLICKER'],
             'channel' => ['id' => $channelId],
             'actions' => [
                 ['action_id' => 'task_menu', 'selected_option' => ['value' => $optionValue]],

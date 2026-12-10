@@ -18,10 +18,18 @@ namespace Shawware\Docket;
  */
 final class ListRenderer
 {
+    /** Marker shown before every open row's title, keyed by status. */
+    private const STATUS_MARKS = [
+        'not_started' => '⚪',
+        'in_progress' => '🔵',
+        'paused' => '⏸️',
+    ];
+
     private const ACTION_LABELS = [
+        'start_task' => '▶ Start',
+        'pause_task' => '⏸ Pause',
         'mark_done' => '✅ Done',
         'edit_task' => '✏️ Edit',
-        'toggle_important' => '⭐ Toggle Important',
         'move_up' => '▲ Move up',
         'move_down' => '▼ Move down',
         'reopen' => '↩️ Reopen',
@@ -39,6 +47,7 @@ final class ListRenderer
      *     status: string,
      *     createdBy: string,
      *     createdAt: \DateTimeImmutable,
+     *     startedAt: ?\DateTimeImmutable,
      *     completedAt: ?\DateTimeImmutable,
      *     sourcePermalink: ?string
      * }> $tasks open tasks ordered by priority ascending, followed by any
@@ -48,8 +57,8 @@ final class ListRenderer
     public function render(array $tasks, \DateTimeImmutable $now, int $dueSoonWindowDays, int $sourceLinkMaxAgeDays): array
     {
         $today = new \DateTimeImmutable($now->format('Y-m-d'));
-        $openTasks = array_values(array_filter($tasks, static fn(array $task): bool => $task['status'] === 'open'));
-        $doneTasks = array_values(array_filter($tasks, static fn(array $task): bool => $task['status'] !== 'open'));
+        $openTasks = array_values(array_filter($tasks, static fn(array $task): bool => $task['status'] !== 'done'));
+        $doneTasks = array_values(array_filter($tasks, static fn(array $task): bool => $task['status'] === 'done'));
 
         $blocks = [];
 
@@ -119,6 +128,7 @@ final class ListRenderer
      *     status: string,
      *     createdBy: string,
      *     createdAt: \DateTimeImmutable,
+     *     startedAt: ?\DateTimeImmutable,
      *     completedAt: ?\DateTimeImmutable,
      *     sourcePermalink: ?string
      * }> $tasks open tasks, as returned by StorageInterface::tasksForAssignee().
@@ -237,7 +247,11 @@ final class ListRenderer
         bool $isFirst,
         bool $isLast
     ): array {
-        $actions = ['mark_done', 'edit_task', 'toggle_important'];
+        $actions = [
+            $task['status'] === 'in_progress' ? 'pause_task' : 'start_task',
+            'mark_done',
+            'edit_task',
+        ];
         if (!$isFirst) {
             $actions[] = 'move_up';
         }
@@ -246,8 +260,8 @@ final class ListRenderer
         }
 
         $options = array_map(
-            static fn(string $action): array => [
-                'text' => ['type' => 'plain_text', 'text' => self::ACTION_LABELS[$action], 'emoji' => true],
+            fn(string $action): array => [
+                'text' => ['type' => 'plain_text', 'text' => $this->actionLabel($task, $action), 'emoji' => true],
                 'value' => $task['id'] . ':' . $action,
             ],
             $actions
@@ -264,6 +278,21 @@ final class ListRenderer
                 'options' => $options,
             ],
         ];
+    }
+
+    /**
+     * The menu label for a row action. Starting a paused task reads
+     * "Resume" — same action, friendlier word.
+     *
+     * @param array<string, mixed> $task
+     */
+    private function actionLabel(array $task, string $action): string
+    {
+        if ($action === 'start_task' && $task['status'] === 'paused') {
+            return '▶ Resume';
+        }
+
+        return self::ACTION_LABELS[$action];
     }
 
     /**
@@ -298,7 +327,9 @@ final class ListRenderer
      */
     private function rowLabel(array $task, ?\DateTimeImmutable $today = null): string
     {
-        $label = $task['important'] ? '⭐ ' : '';
+        $label = self::STATUS_MARKS[$task['status']] ?? '⚪';
+        $label .= ' ';
+        $label .= $task['important'] ? '⭐ ' : '';
         $label .= $task['title'];
         $label .= ' — ' . ($task['assigneeUserId'] !== null ? '<@' . $task['assigneeUserId'] . '>' : 'Unassigned');
 

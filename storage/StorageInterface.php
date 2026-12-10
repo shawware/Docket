@@ -33,6 +33,7 @@ interface StorageInterface
      *     status: string,
      *     createdBy: string,
      *     createdAt: \DateTimeImmutable,
+     *     startedAt: ?\DateTimeImmutable,
      *     completedAt: ?\DateTimeImmutable,
      *     sourcePermalink: ?string
      * }
@@ -60,6 +61,7 @@ interface StorageInterface
      *     status: string,
      *     createdBy: string,
      *     createdAt: \DateTimeImmutable,
+     *     startedAt: ?\DateTimeImmutable,
      *     completedAt: ?\DateTimeImmutable,
      *     sourcePermalink: ?string
      * }|null null if no task with that id exists.
@@ -82,6 +84,7 @@ interface StorageInterface
      *     status: string,
      *     createdBy: string,
      *     createdAt: \DateTimeImmutable,
+     *     startedAt: ?\DateTimeImmutable,
      *     completedAt: ?\DateTimeImmutable,
      *     sourcePermalink: ?string
      * }>
@@ -104,6 +107,7 @@ interface StorageInterface
      *     status: string,
      *     createdBy: string,
      *     createdAt: \DateTimeImmutable,
+     *     startedAt: ?\DateTimeImmutable,
      *     completedAt: ?\DateTimeImmutable,
      *     sourcePermalink: ?string
      * }>
@@ -142,15 +146,34 @@ interface StorageInterface
     public function markDone(int $taskId): void;
 
     /**
-     * Undoes markDone(): sets a task back to 'open' and clears
-     * `completedAt`. `priority` is untouched, same as every other
-     * status-only mutation. Only useful before sweepDoneTasks() removes
-     * the row — after that, there's nothing left to reopen.
+     * Undoes markDone(): sets a task back to 'not_started' (even if it was paused before) and clears
+     * `completedAt` and `startedAt`. `priority` is untouched, same as
+     * every other status-only mutation. Only useful before
+     * sweepDoneTasks() removes the row — after that, there's nothing
+     * left to reopen.
      */
     public function reopenTask(int $taskId): void;
 
     /**
-     * Channel ids with at least one open task — for the weekly digest's
+     * Moves a 'not_started' or 'paused' task to 'in_progress'. Records
+     * `startedAt` the first time only — resuming a paused task keeps
+     * when work first began. A task with no assignee is assigned to
+     * `$userId`, so an in-progress task always has an owner; an existing
+     * assignee is kept. A no-op for any other status (or an unknown id),
+     * so a stale click can neither restart a running task nor resurrect
+     * a done one. Never touches `priority`.
+     */
+    public function startTask(int $taskId, string $userId): void;
+
+    /**
+     * Moves an 'in_progress' task to 'paused'. `startedAt` and the
+     * assignee are kept. A no-op for any other status (or an unknown
+     * id). Never touches `priority`.
+     */
+    public function pauseTask(int $taskId): void;
+
+    /**
+     * Channel ids with at least one open (not done) task — for the weekly digest's
      * per-channel unassigned summary.
      *
      * @return array<int, string>
@@ -192,6 +215,7 @@ interface StorageInterface
      *     status: string,
      *     createdBy: string,
      *     createdAt: \DateTimeImmutable,
+     *     startedAt: ?\DateTimeImmutable,
      *     completedAt: ?\DateTimeImmutable,
      *     sourcePermalink: ?string
      * }>

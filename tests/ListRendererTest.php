@@ -39,8 +39,8 @@ final class ListRendererTest extends TestCase
         $blocks = $this->renderer->render($tasks, $this->now, 3, 90);
         $rows = $this->taskRowBlocks($blocks);
 
-        $this->assertStringContainsString('1. First', $rows[0]['text']['text']);
-        $this->assertStringContainsString('2. ⭐ Second', $rows[1]['text']['text']);
+        $this->assertStringContainsString('1. ⚪ First', $rows[0]['text']['text']);
+        $this->assertStringContainsString('2. ⚪ ⭐ Second', $rows[1]['text']['text']);
     }
 
     public function testOverdueDueSoonAndNotDueTasksAreClassifiedCorrectly(): void
@@ -101,7 +101,7 @@ final class ListRendererTest extends TestCase
         $blocks = $this->renderer->render($tasks, $this->now, 3, 90);
 
         $this->assertSame('section', $blocks[0]['type']);
-        $this->assertStringContainsString('1. No due date', $blocks[0]['text']['text']);
+        $this->assertStringContainsString('1. ⚪ No due date', $blocks[0]['text']['text']);
         foreach ($blocks as $block) {
             $text = $block['text']['text'] ?? '';
             $this->assertStringNotContainsString('Overdue', $text);
@@ -134,13 +134,13 @@ final class ListRendererTest extends TestCase
         $blocks = $this->renderer->render($tasks, $this->now, 3, 90);
         $rows = $this->taskRowBlocks($blocks);
 
-        $this->assertSame(['1:mark_done', '1:edit_task', '1:toggle_important', '1:move_down'], $this->optionValues($rows[0]));
+        $this->assertSame(['1:start_task', '1:mark_done', '1:edit_task', '1:move_down'], $this->optionValues($rows[0]));
         $this->assertSame(
-            ['2:mark_done', '2:edit_task', '2:toggle_important', '2:move_up', '2:move_down'],
+            ['2:start_task', '2:mark_done', '2:edit_task', '2:move_up', '2:move_down'],
             $this->optionValues($rows[1])
         );
         $this->assertSame(
-            ['3:mark_done', '3:edit_task', '3:toggle_important', '3:move_up'],
+            ['3:start_task', '3:mark_done', '3:edit_task', '3:move_up'],
             $this->optionValues($rows[2])
         );
     }
@@ -171,7 +171,7 @@ final class ListRendererTest extends TestCase
         $blocks = $this->renderer->render($tasks, $this->now, 3, 90);
         $rows = $this->taskRowBlocks($blocks);
 
-        $this->assertSame(['1:mark_done', '1:edit_task', '1:toggle_important'], $this->optionValues($rows[0]));
+        $this->assertSame(['1:start_task', '1:mark_done', '1:edit_task'], $this->optionValues($rows[0]));
     }
 
     public function testRowLabelShowsAssigneeMentionOrUnassignedAndFlagsOverdueInline(): void
@@ -271,6 +271,143 @@ final class ListRendererTest extends TestCase
         $this->assertSame([], $this->taskRowBlocks($blocks));
     }
 
+    public function testOpenRowsShowANotStartedOrInProgressMarkBeforeTheTitle(): void
+    {
+        $tasks = [
+            $this->task(id: 1, title: 'Waiting', priority: 1000),
+            $this->task(id: 2, title: 'Running', priority: 2000, status: 'in_progress'),
+            $this->task(id: 3, title: 'Running and starred', priority: 3000, important: true, status: 'in_progress'),
+        ];
+
+        $rows = $this->taskRowBlocks($this->renderer->render($tasks, $this->now, 3, 90));
+
+        $this->assertStringStartsWith('1. ⚪ Waiting', $rows[0]['text']['text']);
+        $this->assertStringStartsWith('2. 🔵 Running', $rows[1]['text']['text']);
+        $this->assertStringStartsWith('3. 🔵 ⭐ Running and starred', $rows[2]['text']['text']);
+    }
+
+    public function testInProgressStatusNeverChangesRank(): void
+    {
+        $tasks = [
+            $this->task(id: 1, title: 'First', priority: 1000),
+            $this->task(id: 2, title: 'Second', priority: 2000, status: 'in_progress'),
+        ];
+
+        $rows = $this->taskRowBlocks($this->renderer->render($tasks, $this->now, 3, 90));
+
+        $this->assertStringContainsString('1. ⚪ First', $rows[0]['text']['text']);
+        $this->assertStringContainsString('2. 🔵 Second', $rows[1]['text']['text']);
+    }
+
+    public function testNotStartedRowOffersStartAndInProgressRowOffersPauseInstead(): void
+    {
+        $tasks = [
+            $this->task(id: 7, title: 'Waiting', priority: 1000),
+            $this->task(id: 8, title: 'Running', priority: 2000, status: 'in_progress'),
+        ];
+
+        $rows = $this->taskRowBlocks($this->renderer->render($tasks, $this->now, 3, 90));
+
+        $waiting = $this->optionValues($rows[0]);
+        $running = $this->optionValues($rows[1]);
+
+        $this->assertContains('7:start_task', $waiting);
+        $this->assertNotContains('7:pause_task', $waiting);
+        $this->assertContains('8:pause_task', $running);
+        $this->assertNotContains('8:start_task', $running);
+        $this->assertSame('8:pause_task', $running[0], 'Start/Pause leads the menu');
+        $this->assertSame('▶ Start', $rows[0]['accessory']['options'][0]['text']['text']);
+        $this->assertSame('⏸ Pause', $rows[1]['accessory']['options'][0]['text']['text']);
+    }
+
+    public function testNoRowMenuExceedsSlacksFiveOptionLimit(): void
+    {
+        $tasks = [
+            $this->task(id: 1, title: 'First', priority: 1000),
+            $this->task(id: 2, title: 'Middle waiting', priority: 2000),
+            $this->task(id: 3, title: 'Middle running', priority: 3000, status: 'in_progress'),
+            $this->task(id: 4, title: 'Middle paused', priority: 3500, status: 'paused'),
+            $this->task(id: 6, title: 'Last', priority: 4000),
+            $this->task(id: 5, title: 'Finished', priority: 5000, status: 'done'),
+        ];
+
+        $blocks = $this->renderer->render($tasks, $this->now, 3, 90);
+
+        foreach ($blocks as $block) {
+            if (($block['accessory']['type'] ?? null) === 'overflow') {
+                $this->assertLessThanOrEqual(
+                    5,
+                    count($block['accessory']['options']),
+                    'Slack rejects an overflow menu with more than 5 options: ' . $block['text']['text']
+                );
+            }
+        }
+    }
+
+    public function testPausedRowsShowAPausedMarkAndOfferResume(): void
+    {
+        $tasks = [
+            $this->task(id: 4, title: 'On hold', priority: 1000, assigneeUserId: 'U1', status: 'paused'),
+        ];
+
+        $rows = $this->taskRowBlocks($this->renderer->render($tasks, $this->now, 3, 90));
+
+        $this->assertStringStartsWith('1. ⏸️ On hold', $rows[0]['text']['text']);
+        $this->assertSame(['4:start_task', '4:mark_done', '4:edit_task'], $this->optionValues($rows[0]));
+        $this->assertSame('▶ Resume', $rows[0]['accessory']['options'][0]['text']['text']);
+    }
+
+    public function testPausedTasksStillAppearInTheOverdueCallout(): void
+    {
+        $tasks = [$this->task(id: 1, title: 'Late and on hold', priority: 1000, dueDate: '2026-06-10', status: 'paused')];
+
+        $blocks = $this->renderer->render($tasks, $this->now, 3, 90);
+
+        $this->assertStringContainsString('Late and on hold', $blocks[0]['text']['text']);
+    }
+
+    public function testMyTasksShowsThePausedMark(): void
+    {
+        $tasks = [$this->task(id: 2, title: 'On hold', priority: 1000, assigneeUserId: 'U1', status: 'paused')];
+
+        $blocks = $this->renderer->renderMyTasks($tasks, $this->now);
+
+        $this->assertStringContainsString('• ⏸️ On hold', $blocks[1]['text']['text']);
+    }
+
+    public function testDoneRowsHaveNoStatusMarkAndOnlyOfferReopen(): void
+    {
+        $tasks = [$this->task(id: 5, title: 'Finished', priority: 1000, status: 'done')];
+
+        $blocks = $this->renderer->render($tasks, $this->now, 3, 90);
+
+        $this->assertSame('~Finished~', $blocks[0]['text']['text']);
+        $this->assertSame(['5:reopen'], $this->optionValues($blocks[0]));
+    }
+
+    public function testInProgressTasksStillAppearInTheOverdueCallout(): void
+    {
+        $tasks = [$this->task(id: 1, title: 'Late but started', priority: 1000, dueDate: '2026-06-10', status: 'in_progress')];
+
+        $blocks = $this->renderer->render($tasks, $this->now, 3, 90);
+
+        $this->assertStringContainsString('Overdue', $blocks[0]['text']['text']);
+        $this->assertStringContainsString('Late but started', $blocks[0]['text']['text']);
+    }
+
+    public function testMyTasksShowsTheStatusMark(): void
+    {
+        $tasks = [
+            $this->task(id: 1, title: 'Waiting', priority: 1000, assigneeUserId: 'U1'),
+            $this->task(id: 2, title: 'Running', priority: 2000, assigneeUserId: 'U1', status: 'in_progress'),
+        ];
+
+        $blocks = $this->renderer->renderMyTasks($tasks, $this->now);
+
+        $this->assertStringContainsString('• ⚪ Waiting', $blocks[1]['text']['text']);
+        $this->assertStringContainsString('• 🔵 Running', $blocks[1]['text']['text']);
+    }
+
     public function testRenderMyTasksPreservesEachChannelsPriorityOrder(): void
     {
         // StorageInterface::tasksForAssignee() already returns each channel's
@@ -337,13 +474,16 @@ final class ListRendererTest extends TestCase
      */
     private function taskRowBlocks(array $blocks): array
     {
-        // Open-row menus always include mark_done; done rows only ever
-        // carry the single reopen option — this distinguishes the two.
+        // Open-row menus always include mark_done somewhere; done rows only
+        // ever carry the single reopen option — this distinguishes the two.
         return array_values(array_filter(
             $blocks,
             static fn(array $block): bool => $block['type'] === 'section'
                 && isset($block['accessory'])
-                && str_ends_with((string) $block['accessory']['options'][0]['value'], ':mark_done')
+                && array_filter(
+                    $block['accessory']['options'],
+                    static fn(array $option): bool => str_ends_with($option['value'], ':mark_done')
+                ) !== []
         ));
     }
 
@@ -371,6 +511,7 @@ final class ListRendererTest extends TestCase
      *     status: string,
      *     createdBy: string,
      *     createdAt: \DateTimeImmutable,
+     *     startedAt: ?\DateTimeImmutable,
      *     completedAt: ?\DateTimeImmutable,
      *     sourcePermalink: ?string
      * }
@@ -383,7 +524,7 @@ final class ListRendererTest extends TestCase
         ?string $assigneeUserId = null,
         bool $important = false,
         ?string $dueDate = null,
-        string $status = 'open',
+        string $status = 'not_started',
         ?string $sourcePermalink = null,
         string $createdAt = '2026-01-01'
     ): array {
@@ -398,6 +539,7 @@ final class ListRendererTest extends TestCase
             'status' => $status,
             'createdBy' => 'U000',
             'createdAt' => new \DateTimeImmutable($createdAt),
+            'startedAt' => in_array($status, ['in_progress', 'paused'], true) ? new \DateTimeImmutable($createdAt) : null,
             'completedAt' => null,
             'sourcePermalink' => $sourcePermalink,
         ];

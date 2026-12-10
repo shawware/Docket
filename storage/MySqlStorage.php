@@ -28,8 +28,8 @@ final class MySqlStorage implements StorageInterface
         $statement = $this->pdo->prepare(
             'INSERT INTO tasks
                 (channel_id, title, assignee_user_id, important, priority, due_date,
-                 status, created_by, created_at, completed_at, source_permalink)
-             VALUES (?, ?, ?, ?, ?, ?, \'open\', ?, ?, NULL, ?)'
+                 status, created_by, created_at, started_at, completed_at, source_permalink)
+             VALUES (?, ?, ?, ?, ?, ?, \'not_started\', ?, ?, NULL, NULL, ?)'
         );
         $statement->execute([
             $channelId,
@@ -59,7 +59,7 @@ final class MySqlStorage implements StorageInterface
     {
         $sql = 'SELECT * FROM tasks WHERE channel_id = ?';
         if (!$includeDone) {
-            $sql .= " AND status = 'open'";
+            $sql .= " AND status <> 'done'";
         }
         $sql .= " ORDER BY (status = 'done') ASC, priority ASC";
 
@@ -72,7 +72,7 @@ final class MySqlStorage implements StorageInterface
     public function tasksForAssignee(string $userId): array
     {
         $statement = $this->pdo->prepare(
-            "SELECT * FROM tasks WHERE assignee_user_id = ? AND status = 'open' ORDER BY priority ASC"
+            "SELECT * FROM tasks WHERE assignee_user_id = ? AND status <> 'done' ORDER BY priority ASC"
         );
         $statement->execute([$userId]);
 
@@ -113,7 +113,7 @@ final class MySqlStorage implements StorageInterface
 
         $statement = $this->pdo->prepare(
             "SELECT id, priority FROM tasks
-             WHERE channel_id = ? AND status = 'open' AND priority {$comparator} ?
+             WHERE channel_id = ? AND status <> 'done' AND priority {$comparator} ?
              ORDER BY priority {$order}
              LIMIT 1"
         );
@@ -149,7 +149,25 @@ final class MySqlStorage implements StorageInterface
     public function reopenTask(int $taskId): void
     {
         $statement = $this->pdo->prepare(
-            "UPDATE tasks SET status = 'open', completed_at = NULL WHERE id = ?"
+            "UPDATE tasks SET status = 'not_started', started_at = NULL, completed_at = NULL WHERE id = ?"
+        );
+        $statement->execute([$taskId]);
+    }
+
+    public function startTask(int $taskId, string $userId): void
+    {
+        $statement = $this->pdo->prepare(
+            "UPDATE tasks
+             SET status = 'in_progress', started_at = COALESCE(started_at, ?), assignee_user_id = COALESCE(assignee_user_id, ?)
+             WHERE id = ? AND status IN ('not_started', 'paused')"
+        );
+        $statement->execute([(new \DateTimeImmutable())->format('Y-m-d H:i:s'), $userId, $taskId]);
+    }
+
+    public function pauseTask(int $taskId): void
+    {
+        $statement = $this->pdo->prepare(
+            "UPDATE tasks SET status = 'paused' WHERE id = ? AND status = 'in_progress'"
         );
         $statement->execute([$taskId]);
     }
@@ -157,7 +175,7 @@ final class MySqlStorage implements StorageInterface
     public function channelsWithOpenTasks(): array
     {
         return $this->pdo
-            ->query("SELECT DISTINCT channel_id FROM tasks WHERE status = 'open'")
+            ->query("SELECT DISTINCT channel_id FROM tasks WHERE status <> 'done'")
             ->fetchAll(\PDO::FETCH_COLUMN);
     }
 
@@ -171,7 +189,7 @@ final class MySqlStorage implements StorageInterface
     public function assigneesWithOpenTasks(): array
     {
         return $this->pdo
-            ->query("SELECT DISTINCT assignee_user_id FROM tasks WHERE status = 'open' AND assignee_user_id IS NOT NULL")
+            ->query("SELECT DISTINCT assignee_user_id FROM tasks WHERE status <> 'done' AND assignee_user_id IS NOT NULL")
             ->fetchAll(\PDO::FETCH_COLUMN);
     }
 
@@ -179,7 +197,7 @@ final class MySqlStorage implements StorageInterface
     {
         $statement = $this->pdo->prepare(
             "SELECT * FROM tasks
-             WHERE channel_id = ? AND status = 'open' AND assignee_user_id IS NULL
+             WHERE channel_id = ? AND status <> 'done' AND assignee_user_id IS NULL
              ORDER BY priority ASC"
         );
         $statement->execute([$channelId]);
@@ -228,6 +246,7 @@ final class MySqlStorage implements StorageInterface
      *     status: string,
      *     createdBy: string,
      *     createdAt: \DateTimeImmutable,
+     *     startedAt: ?\DateTimeImmutable,
      *     completedAt: ?\DateTimeImmutable,
      *     sourcePermalink: ?string
      * }
@@ -245,6 +264,7 @@ final class MySqlStorage implements StorageInterface
             'status' => $row['status'],
             'createdBy' => $row['created_by'],
             'createdAt' => new \DateTimeImmutable($row['created_at']),
+            'startedAt' => $row['started_at'] === null ? null : new \DateTimeImmutable($row['started_at']),
             'completedAt' => $row['completed_at'] === null ? null : new \DateTimeImmutable($row['completed_at']),
             'sourcePermalink' => $row['source_permalink'],
         ];

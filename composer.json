@@ -1,5 +1,6 @@
 {
     "name": "shawware/docket",
+    "version": "1.1.0",
     "description": "Docket — a Slack team backlog app",
     "type": "project",
     "license": "GPL-3.0-only",
@@ -23,6 +24,11 @@
     "autoload-dev": {
         "psr-4": {
             "Shawware\\Docket\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "platform": {
+            "php": "8.5.0"
         }
     }
 }

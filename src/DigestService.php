@@ -74,7 +74,7 @@ final class DigestService
             }
 
             $blocks = [
-                ...$this->assigneeDigestHeaderBlocks($completedCount, count($tasks)),
+                ...$this->assigneeDigestHeaderBlocks($completedCount, count($tasks), $this->countByStatus($tasks)),
                 ...$this->listRenderer->renderMyTasks($tasks, new \DateTimeImmutable()),
             ];
             $dmChannel = $this->slackApi->openDm($userId);
@@ -85,9 +85,10 @@ final class DigestService
     }
 
     /**
+     * @param array<string, int> $statusCounts status => number of open tasks with it
      * @return array<int, array<string, mixed>>
      */
-    private function assigneeDigestHeaderBlocks(int $completedCount, int $openCount): array
+    private function assigneeDigestHeaderBlocks(int $completedCount, int $openCount, array $statusCounts): array
     {
         $blocks = [];
 
@@ -99,13 +100,31 @@ final class DigestService
             ));
         }
 
+        $breakdown = [];
+        if (($statusCounts['in_progress'] ?? 0) > 0) {
+            $breakdown[] = $statusCounts['in_progress'] . ' in progress';
+        }
+        if (($statusCounts['paused'] ?? 0) > 0) {
+            $breakdown[] = $statusCounts['paused'] . ' paused';
+        }
+
         $blocks[] = $this->textBlock(sprintf(
-            'You have %d open task%s.',
+            'You have %d open task%s%s.',
             $openCount,
-            $openCount === 1 ? '' : 's'
+            $openCount === 1 ? '' : 's',
+            $breakdown === [] ? '' : ' (' . implode(', ', $breakdown) . ')'
         ));
 
         return $blocks;
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $tasks
+     * @return array<string, int> status => number of tasks with it
+     */
+    private function countByStatus(array $tasks): array
+    {
+        return array_count_values(array_map(static fn(array $task): string => $task['status'], $tasks));
     }
 
     /**
@@ -151,7 +170,7 @@ final class DigestService
 
         foreach ($this->storage->channelsWithTasks() as $channelId) {
             $allTasks = $this->storage->tasksForChannel($channelId);
-            $openTasks = array_values(array_filter($allTasks, static fn(array $task): bool => $task['status'] === 'open'));
+            $openTasks = array_values(array_filter($allTasks, static fn(array $task): bool => $task['status'] !== 'done'));
             $doneCount = count($allTasks) - count($openTasks);
             $unassigned = array_values(array_filter($openTasks, static fn(array $task): bool => $task['assigneeUserId'] === null));
             $overdue = $this->listRenderer->overdueTasks($openTasks, new \DateTimeImmutable());
