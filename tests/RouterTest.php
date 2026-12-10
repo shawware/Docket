@@ -181,9 +181,21 @@ final class RouterTest extends TestCase
         $router->handleBlockAction($this->blockActionPayload('C1', $task['id'] . ':pause_task'));
 
         $paused = $storage->getTask($task['id']);
-        $this->assertSame('not_started', $paused['status']);
-        $this->assertNull($paused['startedAt']);
+        $this->assertSame('paused', $paused['status']);
+        $this->assertNotNull($paused['startedAt']);
         $this->assertSame('U_OWNER', $paused['assigneeUserId']);
+    }
+
+    public function testHandleBlockActionResumesAPausedTask(): void
+    {
+        [$router, $storage] = $this->makeRouter();
+        $task = $storage->createTask('C1', 'Task', 'U_OWNER', 1000, false, null, 'U1');
+        $storage->startTask($task['id'], 'U_OWNER');
+        $storage->pauseTask($task['id']);
+
+        $router->handleBlockAction($this->blockActionPayload('C1', $task['id'] . ':start_task'));
+
+        $this->assertSame('in_progress', $storage->getTask($task['id'])['status']);
     }
 
     public function testHandleBlockActionStartIsANoOpForAnUnknownTaskId(): void

@@ -158,8 +158,8 @@ final class MySqlStorage implements StorageInterface
     {
         $statement = $this->pdo->prepare(
             "UPDATE tasks
-             SET status = 'in_progress', started_at = ?, assignee_user_id = COALESCE(assignee_user_id, ?)
-             WHERE id = ? AND status = 'not_started'"
+             SET status = 'in_progress', started_at = COALESCE(started_at, ?), assignee_user_id = COALESCE(assignee_user_id, ?)
+             WHERE id = ? AND status IN ('not_started', 'paused')"
         );
         $statement->execute([(new \DateTimeImmutable())->format('Y-m-d H:i:s'), $userId, $taskId]);
     }
@@ -167,7 +167,7 @@ final class MySqlStorage implements StorageInterface
     public function pauseTask(int $taskId): void
     {
         $statement = $this->pdo->prepare(
-            "UPDATE tasks SET status = 'not_started', started_at = NULL WHERE id = ? AND status = 'in_progress'"
+            "UPDATE tasks SET status = 'paused' WHERE id = ? AND status = 'in_progress'"
         );
         $statement->execute([$taskId]);
     }

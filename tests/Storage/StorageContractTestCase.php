@@ -313,20 +313,80 @@ abstract class StorageContractTestCase extends TestCase
         $this->assertEquals($startedAt, $storage->getTask($running['id'])['startedAt']);
     }
 
-    public function testPauseTaskReturnsToNotStartedAndClearsStartedAtKeepingTheAssignee(): void
+    public function testPauseTaskMovesToPausedKeepingStartedAtAndTheAssignee(): void
     {
         $storage = $this->createStorage();
         $created = $storage->createTask('C1', 'Task', null, 1000, false, null, 'U1');
         $storage->startTask($created['id'], 'U_CLICKER');
+        $startedAt = $storage->getTask($created['id'])['startedAt'];
 
         $storage->pauseTask($created['id']);
 
         $updated = $storage->getTask($created['id']);
 
-        $this->assertSame('not_started', $updated['status']);
-        $this->assertNull($updated['startedAt']);
+        $this->assertSame('paused', $updated['status']);
+        $this->assertEquals($startedAt, $updated['startedAt'], 'when work first began is kept');
         $this->assertSame('U_CLICKER', $updated['assigneeUserId']);
         $this->assertSame(1000, $updated['priority']);
+    }
+
+    public function testStartTaskResumesAPausedTaskKeepingTheOriginalStartedAtAndAssignee(): void
+    {
+        $storage = $this->createStorage();
+        $created = $storage->createTask('C1', 'Task', null, 1000, false, null, 'U1');
+        $storage->startTask($created['id'], 'U_FIRST');
+        $startedAt = $storage->getTask($created['id'])['startedAt'];
+        $storage->pauseTask($created['id']);
+
+        $storage->startTask($created['id'], 'U_SECOND');
+
+        $updated = $storage->getTask($created['id']);
+
+        $this->assertSame('in_progress', $updated['status']);
+        $this->assertEquals($startedAt, $updated['startedAt']);
+        $this->assertSame('U_FIRST', $updated['assigneeUserId']);
+        $this->assertSame(1000, $updated['priority']);
+    }
+
+    public function testPausedTasksCountAsOpenEverywhere(): void
+    {
+        $storage = $this->createStorage();
+        $task = $storage->createTask('C1', 'Paused', 'U_ME', 1000, false, null, 'U1');
+        $storage->startTask($task['id'], 'U_ME');
+        $storage->pauseTask($task['id']);
+
+        $this->assertCount(1, $storage->tasksForChannel('C1', includeDone: false));
+        $this->assertContains($task['id'], array_column($storage->tasksForAssignee('U_ME'), 'id'));
+        $this->assertContains('C1', $storage->channelsWithOpenTasks());
+        $this->assertContains('U_ME', $storage->assigneesWithOpenTasks());
+    }
+
+    public function testMarkDoneAndReopenWorkFromPaused(): void
+    {
+        $storage = $this->createStorage();
+        $task = $storage->createTask('C1', 'Paused', 'U_ME', 1000, false, null, 'U1');
+        $storage->startTask($task['id'], 'U_ME');
+        $storage->pauseTask($task['id']);
+
+        $storage->markDone($task['id']);
+        $this->assertSame('done', $storage->getTask($task['id'])['status']);
+
+        $storage->reopenTask($task['id']);
+        $reopened = $storage->getTask($task['id']);
+        $this->assertSame('not_started', $reopened['status']);
+        $this->assertNull($reopened['startedAt']);
+    }
+
+    public function testSweepDoneTasksLeavesPausedRowsAlone(): void
+    {
+        $storage = $this->createStorage();
+        $task = $storage->createTask('C1', 'Paused', 'U_ME', 1000, false, null, 'U1');
+        $storage->startTask($task['id'], 'U_ME');
+        $storage->pauseTask($task['id']);
+
+        $storage->sweepDoneTasks('C1');
+
+        $this->assertNotNull($storage->getTask($task['id']));
     }
 
     public function testPauseTaskIsANoOpUnlessTheTaskIsInProgress(): void
@@ -335,10 +395,14 @@ abstract class StorageContractTestCase extends TestCase
         $done = $storage->createTask('C1', 'Done', null, 1000, false, null, 'U1');
         $storage->markDone($done['id']);
 
+        $waiting = $storage->createTask('C1', 'Waiting', null, 2000, false, null, 'U1');
+
         $storage->pauseTask($done['id']);
+        $storage->pauseTask($waiting['id']);
         $storage->pauseTask(999999);
 
         $this->assertSame('done', $storage->getTask($done['id'])['status']);
+        $this->assertSame('not_started', $storage->getTask($waiting['id'])['status']);
     }
 
     public function testInProgressTasksCountAsOpenEverywhere(): void

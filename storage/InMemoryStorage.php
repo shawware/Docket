@@ -160,12 +160,12 @@ final class InMemoryStorage implements StorageInterface
 
     public function startTask(int $taskId, string $userId): void
     {
-        if (($this->tasks[$taskId]['status'] ?? null) !== 'not_started') {
+        if (!in_array($this->tasks[$taskId]['status'] ?? null, ['not_started', 'paused'], true)) {
             return;
         }
 
         $this->tasks[$taskId]['status'] = 'in_progress';
-        $this->tasks[$taskId]['startedAt'] = new \DateTimeImmutable();
+        $this->tasks[$taskId]['startedAt'] ??= new \DateTimeImmutable();
         $this->tasks[$taskId]['assigneeUserId'] ??= $userId;
     }
 
@@ -175,8 +175,7 @@ final class InMemoryStorage implements StorageInterface
             return;
         }
 
-        $this->tasks[$taskId]['status'] = 'not_started';
-        $this->tasks[$taskId]['startedAt'] = null;
+        $this->tasks[$taskId]['status'] = 'paused';
     }
 
     public function channelsWithOpenTasks(): array

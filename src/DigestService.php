@@ -74,7 +74,7 @@ final class DigestService
             }
 
             $blocks = [
-                ...$this->assigneeDigestHeaderBlocks($completedCount, count($tasks), $this->countInProgress($tasks)),
+                ...$this->assigneeDigestHeaderBlocks($completedCount, count($tasks), $this->countByStatus($tasks)),
                 ...$this->listRenderer->renderMyTasks($tasks, new \DateTimeImmutable()),
             ];
             $dmChannel = $this->slackApi->openDm($userId);
@@ -85,9 +85,10 @@ final class DigestService
     }
 
     /**
+     * @param array<string, int> $statusCounts status => number of open tasks with it
      * @return array<int, array<string, mixed>>
      */
-    private function assigneeDigestHeaderBlocks(int $completedCount, int $openCount, int $inProgressCount): array
+    private function assigneeDigestHeaderBlocks(int $completedCount, int $openCount, array $statusCounts): array
     {
         $blocks = [];
 
@@ -99,11 +100,19 @@ final class DigestService
             ));
         }
 
+        $breakdown = [];
+        if (($statusCounts['in_progress'] ?? 0) > 0) {
+            $breakdown[] = $statusCounts['in_progress'] . ' in progress';
+        }
+        if (($statusCounts['paused'] ?? 0) > 0) {
+            $breakdown[] = $statusCounts['paused'] . ' paused';
+        }
+
         $blocks[] = $this->textBlock(sprintf(
             'You have %d open task%s%s.',
             $openCount,
             $openCount === 1 ? '' : 's',
-            $inProgressCount > 0 ? " ({$inProgressCount} in progress)" : ''
+            $breakdown === [] ? '' : ' (' . implode(', ', $breakdown) . ')'
         ));
 
         return $blocks;
@@ -111,10 +120,11 @@ final class DigestService
 
     /**
      * @param array<int, array<string, mixed>> $tasks
+     * @return array<string, int> status => number of tasks with it
      */
-    private function countInProgress(array $tasks): int
+    private function countByStatus(array $tasks): array
     {
-        return count(array_filter($tasks, static fn(array $task): bool => $task['status'] === 'in_progress'));
+        return array_count_values(array_map(static fn(array $task): string => $task['status'], $tasks));
     }
 
     /**

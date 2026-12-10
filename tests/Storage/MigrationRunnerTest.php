@@ -45,6 +45,7 @@ final class MigrationRunnerTest extends TestCase
             '003_add_progress_statuses.sql',
             '004_convert_open_to_not_started.sql',
             '005_drop_open_status.sql',
+            '006_add_paused_status.sql',
         ], $applied);
 
         $tables = $this->pdo->query('SHOW TABLES')->fetchAll(\PDO::FETCH_COLUMN);
@@ -70,11 +71,12 @@ final class MigrationRunnerTest extends TestCase
             '003_add_progress_statuses.sql',
             '004_convert_open_to_not_started.sql',
             '005_drop_open_status.sql',
+            '006_add_paused_status.sql',
         ], $firstRun);
         $this->assertSame([], $secondRun, 'a second run should apply nothing new');
 
         $count = (int) $this->pdo->query('SELECT COUNT(*) FROM schema_migrations')->fetchColumn();
-        $this->assertSame(5, $count);
+        $this->assertSame(6, $count);
     }
 
     public function testRunConvertsExistingOpenRowsToNotStarted(): void
@@ -100,7 +102,12 @@ final class MigrationRunnerTest extends TestCase
         }
 
         $this->assertSame(
-            ['003_add_progress_statuses.sql', '004_convert_open_to_not_started.sql', '005_drop_open_status.sql'],
+            [
+                '003_add_progress_statuses.sql',
+                '004_convert_open_to_not_started.sql',
+                '005_drop_open_status.sql',
+                '006_add_paused_status.sql',
+            ],
             $applied
         );
 

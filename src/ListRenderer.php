@@ -18,6 +18,13 @@ namespace Shawware\Docket;
  */
 final class ListRenderer
 {
+    /** Marker shown before every open row's title, keyed by status. */
+    private const STATUS_MARKS = [
+        'not_started' => '⚪',
+        'in_progress' => '🔵',
+        'paused' => '⏸️',
+    ];
+
     private const ACTION_LABELS = [
         'start_task' => '▶ Start',
         'pause_task' => '⏸ Pause',
@@ -253,8 +260,8 @@ final class ListRenderer
         }
 
         $options = array_map(
-            static fn(string $action): array => [
-                'text' => ['type' => 'plain_text', 'text' => self::ACTION_LABELS[$action], 'emoji' => true],
+            fn(string $action): array => [
+                'text' => ['type' => 'plain_text', 'text' => $this->actionLabel($task, $action), 'emoji' => true],
                 'value' => $task['id'] . ':' . $action,
             ],
             $actions
@@ -271,6 +278,21 @@ final class ListRenderer
                 'options' => $options,
             ],
         ];
+    }
+
+    /**
+     * The menu label for a row action. Starting a paused task reads
+     * "Resume" — same action, friendlier word.
+     *
+     * @param array<string, mixed> $task
+     */
+    private function actionLabel(array $task, string $action): string
+    {
+        if ($action === 'start_task' && $task['status'] === 'paused') {
+            return '▶ Resume';
+        }
+
+        return self::ACTION_LABELS[$action];
     }
 
     /**
@@ -305,7 +327,8 @@ final class ListRenderer
      */
     private function rowLabel(array $task, ?\DateTimeImmutable $today = null): string
     {
-        $label = $task['status'] === 'in_progress' ? '🔵 ' : '⚪ ';
+        $label = self::STATUS_MARKS[$task['status']] ?? '⚪';
+        $label .= ' ';
         $label .= $task['important'] ? '⭐ ' : '';
         $label .= $task['title'];
         $label .= ' — ' . ($task['assigneeUserId'] !== null ? '<@' . $task['assigneeUserId'] . '>' : 'Unassigned');

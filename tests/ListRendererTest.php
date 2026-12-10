@@ -326,7 +326,8 @@ final class ListRendererTest extends TestCase
             $this->task(id: 1, title: 'First', priority: 1000),
             $this->task(id: 2, title: 'Middle waiting', priority: 2000),
             $this->task(id: 3, title: 'Middle running', priority: 3000, status: 'in_progress'),
-            $this->task(id: 4, title: 'Last', priority: 4000),
+            $this->task(id: 4, title: 'Middle paused', priority: 3500, status: 'paused'),
+            $this->task(id: 6, title: 'Last', priority: 4000),
             $this->task(id: 5, title: 'Finished', priority: 5000, status: 'done'),
         ];
 
@@ -341,6 +342,37 @@ final class ListRendererTest extends TestCase
                 );
             }
         }
+    }
+
+    public function testPausedRowsShowAPausedMarkAndOfferResume(): void
+    {
+        $tasks = [
+            $this->task(id: 4, title: 'On hold', priority: 1000, assigneeUserId: 'U1', status: 'paused'),
+        ];
+
+        $rows = $this->taskRowBlocks($this->renderer->render($tasks, $this->now, 3, 90));
+
+        $this->assertStringStartsWith('1. ⏸️ On hold', $rows[0]['text']['text']);
+        $this->assertSame(['4:start_task', '4:mark_done', '4:edit_task'], $this->optionValues($rows[0]));
+        $this->assertSame('▶ Resume', $rows[0]['accessory']['options'][0]['text']['text']);
+    }
+
+    public function testPausedTasksStillAppearInTheOverdueCallout(): void
+    {
+        $tasks = [$this->task(id: 1, title: 'Late and on hold', priority: 1000, dueDate: '2026-06-10', status: 'paused')];
+
+        $blocks = $this->renderer->render($tasks, $this->now, 3, 90);
+
+        $this->assertStringContainsString('Late and on hold', $blocks[0]['text']['text']);
+    }
+
+    public function testMyTasksShowsThePausedMark(): void
+    {
+        $tasks = [$this->task(id: 2, title: 'On hold', priority: 1000, assigneeUserId: 'U1', status: 'paused')];
+
+        $blocks = $this->renderer->renderMyTasks($tasks, $this->now);
+
+        $this->assertStringContainsString('• ⏸️ On hold', $blocks[1]['text']['text']);
     }
 
     public function testDoneRowsHaveNoStatusMarkAndOnlyOfferReopen(): void
@@ -507,7 +539,7 @@ final class ListRendererTest extends TestCase
             'status' => $status,
             'createdBy' => 'U000',
             'createdAt' => new \DateTimeImmutable($createdAt),
-            'startedAt' => $status === 'in_progress' ? new \DateTimeImmutable($createdAt) : null,
+            'startedAt' => in_array($status, ['in_progress', 'paused'], true) ? new \DateTimeImmutable($createdAt) : null,
             'completedAt' => null,
             'sourcePermalink' => $sourcePermalink,
         ];

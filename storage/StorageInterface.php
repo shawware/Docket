@@ -146,7 +146,7 @@ interface StorageInterface
     public function markDone(int $taskId): void;
 
     /**
-     * Undoes markDone(): sets a task back to 'not_started' and clears
+     * Undoes markDone(): sets a task back to 'not_started' (even if it was paused before) and clears
      * `completedAt` and `startedAt`. `priority` is untouched, same as
      * every other status-only mutation. Only useful before
      * sweepDoneTasks() removes the row — after that, there's nothing
@@ -155,19 +155,20 @@ interface StorageInterface
     public function reopenTask(int $taskId): void;
 
     /**
-     * Moves a 'not_started' task to 'in_progress' and records
-     * `startedAt`. A task with no assignee is assigned to `$userId`, so
-     * an in-progress task always has an owner; an existing assignee is
-     * kept. A no-op for any other status (or an unknown id), so a
-     * stale click can neither restart a running task nor resurrect a
-     * done one. Never touches `priority`.
+     * Moves a 'not_started' or 'paused' task to 'in_progress'. Records
+     * `startedAt` the first time only — resuming a paused task keeps
+     * when work first began. A task with no assignee is assigned to
+     * `$userId`, so an in-progress task always has an owner; an existing
+     * assignee is kept. A no-op for any other status (or an unknown id),
+     * so a stale click can neither restart a running task nor resurrect
+     * a done one. Never touches `priority`.
      */
     public function startTask(int $taskId, string $userId): void;
 
     /**
-     * Moves an 'in_progress' task back to 'not_started' and clears
-     * `startedAt`. The assignee is kept. A no-op for any other status
-     * (or an unknown id). Never touches `priority`.
+     * Moves an 'in_progress' task to 'paused'. `startedAt` and the
+     * assignee are kept. A no-op for any other status (or an unknown
+     * id). Never touches `priority`.
      */
     public function pauseTask(int $taskId): void;
 

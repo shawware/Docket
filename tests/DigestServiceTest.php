@@ -62,6 +62,37 @@ final class DigestServiceTest extends TestCase
         $this->assertStringContainsString('⚪ Task A', $text);
     }
 
+    public function testAssigneeDigestShowsPausedTasksSeparatelyFromInProgress(): void
+    {
+        [$digest, $storage, $slackApi] = $this->makeDigestService();
+
+        $running = $storage->createTask('C1', 'Task A', 'U_ME', 1000, false, null, 'U1');
+        $held = $storage->createTask('C1', 'Task B', 'U_ME', 2000, false, null, 'U1');
+        $storage->createTask('C1', 'Task C', 'U_ME', 3000, false, null, 'U1');
+        $storage->startTask($running['id'], 'U_ME');
+        $storage->startTask($held['id'], 'U_ME');
+        $storage->pauseTask($held['id']);
+
+        $digest->run();
+
+        $text = $this->postedMessageTextFor($slackApi, 'D123');
+        $this->assertStringContainsString('You have 3 open tasks (1 in progress, 1 paused).', $text);
+        $this->assertStringContainsString('⏸️ Task B', $text);
+    }
+
+    public function testAssigneeDigestOmitsTheInProgressPartWhenOnlyPausedTasksExist(): void
+    {
+        [$digest, $storage, $slackApi] = $this->makeDigestService();
+
+        $held = $storage->createTask('C1', 'Task B', 'U_ME', 1000, false, null, 'U1');
+        $storage->startTask($held['id'], 'U_ME');
+        $storage->pauseTask($held['id']);
+
+        $digest->run();
+
+        $this->assertStringContainsString('You have 1 open task (1 paused).', $this->postedMessageTextFor($slackApi, 'D123'));
+    }
+
     public function testAssigneeDigestOmitsTheInProgressCountWhenNothingIsInProgress(): void
     {
         [$digest, $storage, $slackApi] = $this->makeDigestService();
