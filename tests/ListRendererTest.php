@@ -134,13 +134,13 @@ final class ListRendererTest extends TestCase
         $blocks = $this->renderer->render($tasks, $this->now, 3, 90);
         $rows = $this->taskRowBlocks($blocks);
 
-        $this->assertSame(['1:start_task', '1:mark_done', '1:edit_task', '1:toggle_important', '1:move_down'], $this->optionValues($rows[0]));
+        $this->assertSame(['1:start_task', '1:mark_done', '1:edit_task', '1:move_down'], $this->optionValues($rows[0]));
         $this->assertSame(
-            ['2:start_task', '2:mark_done', '2:edit_task', '2:toggle_important', '2:move_up', '2:move_down'],
+            ['2:start_task', '2:mark_done', '2:edit_task', '2:move_up', '2:move_down'],
             $this->optionValues($rows[1])
         );
         $this->assertSame(
-            ['3:start_task', '3:mark_done', '3:edit_task', '3:toggle_important', '3:move_up'],
+            ['3:start_task', '3:mark_done', '3:edit_task', '3:move_up'],
             $this->optionValues($rows[2])
         );
     }
@@ -171,7 +171,7 @@ final class ListRendererTest extends TestCase
         $blocks = $this->renderer->render($tasks, $this->now, 3, 90);
         $rows = $this->taskRowBlocks($blocks);
 
-        $this->assertSame(['1:start_task', '1:mark_done', '1:edit_task', '1:toggle_important'], $this->optionValues($rows[0]));
+        $this->assertSame(['1:start_task', '1:mark_done', '1:edit_task'], $this->optionValues($rows[0]));
     }
 
     public function testRowLabelShowsAssigneeMentionOrUnassignedAndFlagsOverdueInline(): void
@@ -318,6 +318,29 @@ final class ListRendererTest extends TestCase
         $this->assertSame('8:pause_task', $running[0], 'Start/Pause leads the menu');
         $this->assertSame('▶ Start', $rows[0]['accessory']['options'][0]['text']['text']);
         $this->assertSame('⏸ Pause', $rows[1]['accessory']['options'][0]['text']['text']);
+    }
+
+    public function testNoRowMenuExceedsSlacksFiveOptionLimit(): void
+    {
+        $tasks = [
+            $this->task(id: 1, title: 'First', priority: 1000),
+            $this->task(id: 2, title: 'Middle waiting', priority: 2000),
+            $this->task(id: 3, title: 'Middle running', priority: 3000, status: 'in_progress'),
+            $this->task(id: 4, title: 'Last', priority: 4000),
+            $this->task(id: 5, title: 'Finished', priority: 5000, status: 'done'),
+        ];
+
+        $blocks = $this->renderer->render($tasks, $this->now, 3, 90);
+
+        foreach ($blocks as $block) {
+            if (($block['accessory']['type'] ?? null) === 'overflow') {
+                $this->assertLessThanOrEqual(
+                    5,
+                    count($block['accessory']['options']),
+                    'Slack rejects an overflow menu with more than 5 options: ' . $block['text']['text']
+                );
+            }
+        }
     }
 
     public function testDoneRowsHaveNoStatusMarkAndOnlyOfferReopen(): void

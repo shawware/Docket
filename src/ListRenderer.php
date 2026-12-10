@@ -23,7 +23,6 @@ final class ListRenderer
         'pause_task' => '⏸ Pause',
         'mark_done' => '✅ Done',
         'edit_task' => '✏️ Edit',
-        'toggle_important' => '⭐ Toggle Important',
         'move_up' => '▲ Move up',
         'move_down' => '▼ Move down',
         'reopen' => '↩️ Reopen',
@@ -245,7 +244,6 @@ final class ListRenderer
             $task['status'] === 'in_progress' ? 'pause_task' : 'start_task',
             'mark_done',
             'edit_task',
-            'toggle_important',
         ];
         if (!$isFirst) {
             $actions[] = 'move_up';

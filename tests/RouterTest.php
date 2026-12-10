@@ -195,43 +195,18 @@ final class RouterTest extends TestCase
         $this->assertNull($storage->getTask(999999));
     }
 
-    public function testHandleBlockActionTogglesImportantOn(): void
+    public function testHandleBlockActionIgnoresAStaleToggleImportantFromAnOldPinnedMessage(): void
     {
-        [$router, $storage] = $this->makeRouter();
-        $task = $storage->createTask('C1', 'Task', 'U9', 1000, false, new \DateTimeImmutable('2026-07-01'), 'U1', 'https://example.com');
-
-        $router->handleBlockAction($this->blockActionPayload('C1', $task['id'] . ':toggle_important'));
-
-        $updated = $storage->getTask($task['id']);
-        $this->assertTrue($updated['important']);
-        // Every other field must survive the round-trip untouched.
-        $this->assertSame('Task', $updated['title']);
-        $this->assertSame('U9', $updated['assigneeUserId']);
-        $this->assertSame('2026-07-01', $updated['dueDate']->format('Y-m-d'));
-        $this->assertSame('https://example.com', $updated['sourcePermalink']);
-        $this->assertSame(1000, $updated['priority']);
-    }
-
-    public function testHandleBlockActionTogglesImportantOff(): void
-    {
-        [$router, $storage] = $this->makeRouter();
-        $task = $storage->createTask('C1', 'Task', null, 1000, true, null, 'U1');
+        // The ⭐ shortcut left the row menu (Slack allows only 5 options). A
+        // list message published before that still carries the option.
+        [$router, $storage, $slackApi] = $this->makeRouter();
+        $task = $storage->createTask('C1', 'Task', null, 1000, false, null, 'U1');
+        $slackApi->calls = [];
 
         $router->handleBlockAction($this->blockActionPayload('C1', $task['id'] . ':toggle_important'));
 
         $this->assertFalse($storage->getTask($task['id'])['important']);
-    }
-
-    public function testHandleBlockActionToggleImportantIsANoOpForAnUnknownTaskId(): void
-    {
-        // Matches mark_done/move_up/reopen: the write is a safe no-op, but
-        // the list still republishes afterward regardless (unlike
-        // edit_task/remind_me-style actions, which return before that).
-        [$router, $storage] = $this->makeRouter();
-
-        $router->handleBlockAction($this->blockActionPayload('C1', '999999:toggle_important'));
-
-        $this->assertNull($storage->getTask(999999));
+        $this->assertSame([], $slackApi->calls);
     }
 
     public function testHandleBlockActionSwapsPriorityDownwardsToo(): void
