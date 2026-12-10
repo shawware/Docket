@@ -45,6 +45,46 @@ final class DigestServiceTest extends TestCase
         $this->assertStringContainsString('You have 2 open tasks.', $this->postedMessageTextFor($slackApi, 'D123'));
     }
 
+    public function testAssigneeDigestShowsHowManyOpenTasksAreInProgress(): void
+    {
+        [$digest, $storage, $slackApi] = $this->makeDigestService();
+
+        $storage->createTask('C1', 'Task A', 'U_ME', 1000, false, null, 'U1');
+        $running = $storage->createTask('C1', 'Task B', 'U_ME', 2000, false, null, 'U1');
+        $storage->createTask('C1', 'Task C', 'U_ME', 3000, false, null, 'U1');
+        $storage->startTask($running['id'], 'U_ME');
+
+        $digest->run();
+
+        $text = $this->postedMessageTextFor($slackApi, 'D123');
+        $this->assertStringContainsString('You have 3 open tasks (1 in progress).', $text);
+        $this->assertStringContainsString('🔵 Task B', $text);
+        $this->assertStringContainsString('⚪ Task A', $text);
+    }
+
+    public function testAssigneeDigestOmitsTheInProgressCountWhenNothingIsInProgress(): void
+    {
+        [$digest, $storage, $slackApi] = $this->makeDigestService();
+
+        $storage->createTask('C1', 'Task A', 'U_ME', 1000, false, null, 'U1');
+
+        $digest->run();
+
+        $this->assertStringNotContainsString('in progress', $this->postedMessageTextFor($slackApi, 'D123'));
+    }
+
+    public function testInProgressTasksAreNotCountedAsCompletedOrSwept(): void
+    {
+        [$digest, $storage] = $this->makeDigestService();
+        $running = $storage->createTask('C1', 'Running', 'U_ME', 1000, false, null, 'U1');
+        $storage->startTask($running['id'], 'U_ME');
+
+        $report = implode("\n", $digest->run());
+
+        $this->assertNotNull($storage->getTask($running['id']));
+        $this->assertStringNotContainsString('completed since last check', $report);
+    }
+
     public function testAssigneeDigestUsesSingularWordingForOneOpenTask(): void
     {
         [$digest, $storage, $slackApi] = $this->makeDigestService();
@@ -377,7 +417,7 @@ final class DigestServiceTest extends TestCase
     {
         foreach ($slackApi->postedMessages as $message) {
             if ($message['channel'] === $channel) {
-                return json_encode($message['blocks']);
+                return json_encode($message['blocks'], JSON_UNESCAPED_UNICODE);
             }
         }
 

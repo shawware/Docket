@@ -17,7 +17,7 @@ use Shawware\Docket\Storage\StorageInterface;
 final class Router
 {
     /** @var array<int, string> task_menu actions that mutate storage directly, with no modal. */
-    private const HANDLED_TASK_MENU_ACTIONS = ['mark_done', 'toggle_important', 'move_up', 'move_down', 'reopen'];
+    private const HANDLED_TASK_MENU_ACTIONS = ['start_task', 'pause_task', 'mark_done', 'toggle_important', 'move_up', 'move_down', 'reopen'];
 
     public function __construct(
         private readonly StorageInterface $storage,
@@ -66,8 +66,8 @@ final class Router
 
     /**
      * Handles a `block_actions` payload: the "➕ Add task" button, or one
-     * of the pinned list's row overflow menu options (Done, Edit, Move
-     * up, Move down, Reopen).
+     * of the pinned list's row overflow menu options (Start, Pause, Done,
+     * Edit, Important, Move up, Move down, Reopen).
      *
      * @param array<string, mixed> $payload
      */
@@ -107,6 +107,8 @@ final class Router
         }
 
         match ($taskAction) {
+            'start_task' => $this->storage->startTask($taskId, (string) ($payload['user']['id'] ?? '')),
+            'pause_task' => $this->storage->pauseTask($taskId),
             'mark_done' => $this->storage->markDone($taskId),
             'toggle_important' => $this->toggleImportant($taskId),
             'move_up' => $this->storage->swapPriority($taskId, 'up'),

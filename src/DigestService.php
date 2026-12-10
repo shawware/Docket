@@ -74,7 +74,7 @@ final class DigestService
             }
 
             $blocks = [
-                ...$this->assigneeDigestHeaderBlocks($completedCount, count($tasks)),
+                ...$this->assigneeDigestHeaderBlocks($completedCount, count($tasks), $this->countInProgress($tasks)),
                 ...$this->listRenderer->renderMyTasks($tasks, new \DateTimeImmutable()),
             ];
             $dmChannel = $this->slackApi->openDm($userId);
@@ -87,7 +87,7 @@ final class DigestService
     /**
      * @return array<int, array<string, mixed>>
      */
-    private function assigneeDigestHeaderBlocks(int $completedCount, int $openCount): array
+    private function assigneeDigestHeaderBlocks(int $completedCount, int $openCount, int $inProgressCount): array
     {
         $blocks = [];
 
@@ -100,12 +100,21 @@ final class DigestService
         }
 
         $blocks[] = $this->textBlock(sprintf(
-            'You have %d open task%s.',
+            'You have %d open task%s%s.',
             $openCount,
-            $openCount === 1 ? '' : 's'
+            $openCount === 1 ? '' : 's',
+            $inProgressCount > 0 ? " ({$inProgressCount} in progress)" : ''
         ));
 
         return $blocks;
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $tasks
+     */
+    private function countInProgress(array $tasks): int
+    {
+        return count(array_filter($tasks, static fn(array $task): bool => $task['status'] === 'in_progress'));
     }
 
     /**
@@ -151,7 +160,7 @@ final class DigestService
 
         foreach ($this->storage->channelsWithTasks() as $channelId) {
             $allTasks = $this->storage->tasksForChannel($channelId);
-            $openTasks = array_values(array_filter($allTasks, static fn(array $task): bool => $task['status'] === 'open'));
+            $openTasks = array_values(array_filter($allTasks, static fn(array $task): bool => $task['status'] !== 'done'));
             $doneCount = count($allTasks) - count($openTasks);
             $unassigned = array_values(array_filter($openTasks, static fn(array $task): bool => $task['assigneeUserId'] === null));
             $overdue = $this->listRenderer->overdueTasks($openTasks, new \DateTimeImmutable());

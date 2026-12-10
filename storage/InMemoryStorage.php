@@ -27,6 +27,7 @@ final class InMemoryStorage implements StorageInterface
      *     status: string,
      *     createdBy: string,
      *     createdAt: \DateTimeImmutable,
+     *     startedAt: ?\DateTimeImmutable,
      *     completedAt: ?\DateTimeImmutable,
      *     sourcePermalink: ?string
      * }>
@@ -56,9 +57,10 @@ final class InMemoryStorage implements StorageInterface
             'important' => $important,
             'priority' => $priority,
             'dueDate' => $dueDate,
-            'status' => 'open',
+            'status' => 'not_started',
             'createdBy' => $createdBy,
             'createdAt' => new \DateTimeImmutable(),
+            'startedAt' => null,
             'completedAt' => null,
             'sourcePermalink' => $sourcePermalink,
         ];
@@ -78,10 +80,10 @@ final class InMemoryStorage implements StorageInterface
         $inChannel = array_values(array_filter(
             $this->tasks,
             static fn(array $task): bool => $task['channelId'] === $channelId
-                && ($includeDone || $task['status'] === 'open')
+                && ($includeDone || $task['status'] !== 'done')
         ));
 
-        $open = array_values(array_filter($inChannel, static fn(array $task): bool => $task['status'] === 'open'));
+        $open = array_values(array_filter($inChannel, static fn(array $task): bool => $task['status'] !== 'done'));
         $done = array_values(array_filter($inChannel, static fn(array $task): bool => $task['status'] === 'done'));
 
         usort($open, static fn(array $a, array $b): int => $a['priority'] <=> $b['priority']);
@@ -93,7 +95,7 @@ final class InMemoryStorage implements StorageInterface
     {
         $mine = array_values(array_filter(
             $this->tasks,
-            static fn(array $task): bool => $task['assigneeUserId'] === $userId && $task['status'] === 'open'
+            static fn(array $task): bool => $task['assigneeUserId'] === $userId && $task['status'] !== 'done'
         ));
 
         usort($mine, static fn(array $a, array $b): int => $a['priority'] <=> $b['priority']);
@@ -151,15 +153,37 @@ final class InMemoryStorage implements StorageInterface
 
     public function reopenTask(int $taskId): void
     {
-        $this->tasks[$taskId]['status'] = 'open';
+        $this->tasks[$taskId]['status'] = 'not_started';
+        $this->tasks[$taskId]['startedAt'] = null;
         $this->tasks[$taskId]['completedAt'] = null;
+    }
+
+    public function startTask(int $taskId, string $userId): void
+    {
+        if (($this->tasks[$taskId]['status'] ?? null) !== 'not_started') {
+            return;
+        }
+
+        $this->tasks[$taskId]['status'] = 'in_progress';
+        $this->tasks[$taskId]['startedAt'] = new \DateTimeImmutable();
+        $this->tasks[$taskId]['assigneeUserId'] ??= $userId;
+    }
+
+    public function pauseTask(int $taskId): void
+    {
+        if (($this->tasks[$taskId]['status'] ?? null) !== 'in_progress') {
+            return;
+        }
+
+        $this->tasks[$taskId]['status'] = 'not_started';
+        $this->tasks[$taskId]['startedAt'] = null;
     }
 
     public function channelsWithOpenTasks(): array
     {
         $channels = array_unique(array_map(
             static fn(array $task): string => $task['channelId'],
-            array_filter($this->tasks, static fn(array $task): bool => $task['status'] === 'open')
+            array_filter($this->tasks, static fn(array $task): bool => $task['status'] !== 'done')
         ));
 
         return array_values($channels);
@@ -177,7 +201,7 @@ final class InMemoryStorage implements StorageInterface
     {
         $assignees = array_unique(array_filter(array_map(
             static fn(array $task): ?string => $task['assigneeUserId'],
-            array_filter($this->tasks, static fn(array $task): bool => $task['status'] === 'open')
+            array_filter($this->tasks, static fn(array $task): bool => $task['status'] !== 'done')
         )));
 
         return array_values($assignees);
@@ -188,7 +212,7 @@ final class InMemoryStorage implements StorageInterface
         $unassigned = array_values(array_filter(
             $this->tasks,
             static fn(array $task): bool => $task['channelId'] === $channelId
-                && $task['status'] === 'open'
+                && $task['status'] !== 'done'
                 && $task['assigneeUserId'] === null
         ));
 
